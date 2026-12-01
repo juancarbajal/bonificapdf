@@ -1,20 +1,8 @@
 <?php
-require_once dirname(__FILE__).'/dompdf/lib/html5lib/Parser.php';
-//require_once dirname(__FILE__).'/dompdf/lib/php-font-lib/src/FontLib/Autoloader.php';
-//require_once dirname(__FILE__).'/dompdf/lib/php-svg-lib/src/autoload.php';
-require_once dirname(__FILE__).'/dompdf/src/Autoloader.php';
-require_once dirname(__FILE__).'/php-svg-lib-master/src/autoload.php';
-Dompdf\Autoloader::register();
+require_once dirname(__FILE__) . '/../vendor/autoload.php';
+
 use Dompdf\Dompdf;
 use Dompdf\Options;
-
-if (!defined('DOMPDF_ENABLE_REMOTE')) {
-    define('DOMPDF_ENABLE_REMOTE', false);
-}
-if (!defined('SMARTY_DIR')) {
-    define('SMARTY_DIR', dirname(__FILE__).'/smarty-3.1.33/libs/');
-}
-require_once SMARTY_DIR . 'Smarty.class.php';
 
 error_reporting(E_ALL & ~E_NOTICE);
 
@@ -48,9 +36,13 @@ function generatePdf(string $templateFile, array $keysAndValues, string $pdfFile
     $smarty = createSmartyInstance($keysAndValues);
     $output = $smarty->fetch($templateFile);
 
+    $baseDir = realpath(dirname(__FILE__) . '/..');
     $options = new Options();
     $options->set('defaultFont', 'Courier');
     $options->set('enable_remote', false);
+    if ($baseDir !== false) {
+        $options->set('chroot', $baseDir);
+    }
     $dompdf = new Dompdf($options);
     $dompdf->loadHtml($output);
     $dompdf->setPaper('A4', 'portrait');

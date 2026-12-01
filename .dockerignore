@@ -1,5 +1,6 @@
 .git
 .gitignore
+vendor
 var/pdf/*.pdf
 var/log/*.log
 var/smarty/templates_c/*.php

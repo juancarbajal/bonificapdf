@@ -1,0 +1,15 @@
+{
+    "name": "bonificapdf/bonificapdf",
+    "description": "Sistema de envio de reportes por empresa y periodo de los beneficios utilizados por sus clientes.",
+    "type": "project",
+    "require": {
+        "php": ">=7.4",
+        "dompdf/dompdf": "^2.0 || ^3.0",
+        "phenx/php-svg-lib": ">=0.5.1",
+        "phpmailer/phpmailer": "^6.9",
+        "smarty/smarty": "^4.5"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}

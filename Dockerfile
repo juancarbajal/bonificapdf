@@ -1,20 +1,26 @@
-FROM php:7.2-cli-alpine
+FROM php:8.2-cli-alpine
 
 RUN apk add --no-cache \
     freetype-dev \
     libjpeg-turbo-dev \
     libpng-dev \
     libxml2-dev \
+    unzip \
     && docker-php-ext-configure gd \
-        --with-freetype-dir=/usr/include/ \
-        --with-jpeg-dir=/usr/include/ \
+        --with-freetype \
+        --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" \
         pdo_mysql \
         gd \
         dom \
         xml
 
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
 WORKDIR /app
+
+COPY composer.json composer.lock* /app/
+RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 
 COPY . /app
 
