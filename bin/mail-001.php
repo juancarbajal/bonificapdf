@@ -1,67 +1,87 @@
 <?php
-require_once(dirname(__FILE__) . '/../lib/Mail.php');
-require dirname(__FILE__) . '/../lib/PHPMailer/src/Exception.php';
-require dirname(__FILE__) . '/../lib/PHPMailer/src/PHPMailer.php';
-require dirname(__FILE__) . '/../lib/PHPMailer/src/SMTP.php';
+require_once dirname(__FILE__) . '/../lib/Mail.php';
+require_once dirname(__FILE__) . '/../lib/PHPMailer/src/Exception.php';
+require_once dirname(__FILE__) . '/../lib/PHPMailer/src/PHPMailer.php';
+require_once dirname(__FILE__) . '/../lib/PHPMailer/src/SMTP.php';
 
-if ($argc < 2 )
-    {
-        exit( "Usage: mail-001.php <period YYYY-mm>\n" );
-    } 
+use PHPMailer\PHPMailer\PHPMailer;
+use PHPMailer\PHPMailer\Exception;
 
-echo '========== Periodo : ' . $argv[1] . " ==========\n";
+$dryRun = false;
+$periodArg = null;
+foreach (array_slice($argv, 1) as $arg) {
+    if ($arg === '--dry-run') {
+        $dryRun = true;
+    } elseif ($periodArg === null) {
+        $periodArg = $arg;
+    }
+}
 
-$period = explode('-', $argv[1]);
+if ($periodArg === null || !preg_match('/^(\d{4})-(0[1-9]|1[0-2])$/', $periodArg, $matches)) {
+    exit("Usage: mail-001.php <period YYYY-mm> [--dry-run]\n");
+}
 
-$dtDate= new DateTime($period[0] . '-' . $period[1] . '-01');
+$year = (int) $matches[1];
+$month = (int) $matches[2];
+$periodSuffix = $matches[1] . $matches[2];
 
-$options = include(dirname(__FILE__) . '/../config.php');
+echo '========== Periodo : ' . $periodArg . ($dryRun ? ' [DRY-RUN]' : '') . " ==========\n";
 
-$connection = new PDO("mysql:dbname=" . $options['database']['name'] . ";host=" . $options['database']['host'] . ';charset=utf8',
-$options['database']['user'],
-$options['database']['pass']);
-$connection->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE, PDO::FETCH_ASSOC); 
+$dtDate = new DateTime($periodArg . '-01');
+$options = include dirname(__FILE__) . '/../config.php';
 
-$months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre','Diciembre'];
-$monthName = $months[$period[1]-1];
+$dsn = sprintf(
+    'mysql:dbname=%s;host=%s;charset=utf8',
+    $options['database']['name'],
+    $options['database']['host']
+);
+$connection = new PDO($dsn, $options['database']['user'], $options['database']['pass'], array(
+    PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+    PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+));
+
+$months = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+$monthName = $months[$month - 1];
 $firstDate = $dtDate->format('d/m/Y');
 $lastDate = $dtDate->format('t/m/Y');
 
-$sql = "select
-concat(lpad(o.redeem_store_id,4,'0'),'" . $period[0] . $period[1] . "') as docNumber
-,s.id as supplier_id
-,st.id as store_id
-,o.redeem_store_name as companyName
-,st.email
-,o.id as idPedido
-,o.used_date as datePedido
-,o.bonus_short_title as bonificacionPedido
-,o.consultant_document_number as dniPedido
-,@st:=round(o.bonus_special_price/1.18,2) as 'subtotalPedido'
-,round(o.bonus_special_price-@st,2) as 'igvPedido'
-,round(o.bonus_special_price,2) as 'totalPedido'
-,o.status
-from orders o
-inner join suppliers s on o.redeem_supplier_id = s.id
-inner join stores st on o.redeem_store_id = st.id
-where
-extract( year from o.used_date) = '" . $period[0] . "' and extract( month from o.used_date) ='" . $period[1] . "'
-and status='used'
-order by o.redeem_supplier_id asc, st.id, o.used_date asc; ";
-//and status='used'
-//echo $sql;
-    
+$sql = "SELECT
+    concat(lpad(o.redeem_store_id, 4, '0'), :period_suffix) AS docNumber,
+    s.id AS supplier_id,
+    st.id AS store_id,
+    o.redeem_store_name AS companyName,
+    st.email,
+    o.id AS idPedido,
+    o.used_date AS datePedido,
+    o.bonus_short_title AS bonificacionPedido,
+    o.consultant_document_number AS dniPedido,
+    @st := round(o.bonus_special_price / 1.18, 2) AS subtotalPedido,
+    round(o.bonus_special_price - @st, 2) AS igvPedido,
+    round(o.bonus_special_price, 2) AS totalPedido,
+    o.status
+FROM orders o
+INNER JOIN suppliers s ON o.redeem_supplier_id = s.id
+INNER JOIN stores st ON o.redeem_store_id = st.id
+WHERE extract(year FROM o.used_date) = :year
+  AND extract(month FROM o.used_date) = :month
+  AND o.status = 'used'
+ORDER BY o.redeem_supplier_id ASC, st.id, o.used_date ASC";
+
 $stmt = $connection->prepare($sql);
-$stmt->execute(null);
+$stmt->execute(array(
+    ':period_suffix' => $periodSuffix,
+    ':year' => $year,
+    ':month' => $month,
+));
 $rows = $stmt->fetchAll();
-//print_r($rows);
+
 $groupData = array();
-foreach($rows as $rs){
+foreach ($rows as $rs) {
     $docNumber = $rs['docNumber'];
     if (!isset($groupData[$docNumber])) {
-        $groupData[$docNumber] = array(
+        $groupData[$docNumber] = array_merge(array(
             'docNumber' => $rs['docNumber'],
-            'docYear' => $period[0],
+            'docYear' => (string) $year,
             'docFrom' => $firstDate,
             'docTo' => $lastDate,
             'companyName' => $rs['companyName'],
@@ -70,34 +90,46 @@ foreach($rows as $rs){
             'monthName' => $monthName,
             'docTotal' => 0.00,
             'docSubtotal' => 0.00,
-            'docIgv' => 0.00, 
+            'docIgv' => 0.00,
             'email' => $rs['email'],
-            'detail' => array());
-        $groupData[$docNumber] = array_merge($groupData[$docNumber], $config['appInfo']);
-
+            'detail' => array(),
+        ), $options['appInfo']);
     }
-    $groupData[$docNumber]['docTotal'] += $rs['totalPedido'];
-    $groupData[$docNumber]['docSubtotal'] += $rs['subtotalPedido'];
-    $groupData[$docNumber]['docIgv'] += $rs['igvPedido'];
-    array_push($groupData[$docNumber]['detail'], $rs);
+
+    $groupData[$docNumber]['docTotal'] += (float) $rs['totalPedido'];
+    $groupData[$docNumber]['docSubtotal'] += (float) $rs['subtotalPedido'];
+    $groupData[$docNumber]['docIgv'] += (float) $rs['igvPedido'];
+
+    $rs['totalPedido'] = number_format((float) $rs['totalPedido'], 2, '.', '');
+    $groupData[$docNumber]['detail'][] = $rs;
 }
-//print_r($groupData);exit;
-//print_r($groupData);
 
+$logDir = dirname(__FILE__) . '/../var/log';
+$logFile = $logDir . '/mail-001-' . $periodArg . '.log';
 
-use PHPMailer\PHPMailer\PHPMailer;
-use PHPMailer\PHPMailer\Exception;
-foreach($groupData as $rs){
-    $mailContent = generateAndGetMailContent('mail-001.tpl',$rs);
-    //echo $mailContent;
+foreach ($groupData as $rs) {
+    $rs['docTotal'] = number_format($rs['docTotal'], 2, '.', '');
+    $rs['docSubtotal'] = number_format($rs['docSubtotal'], 2, '.', '');
+    $rs['docIgv'] = number_format($rs['docIgv'], 2, '.', '');
+
+    $mailContent = generateAndGetMailContent('mail-001.tpl', $rs);
     $pdfFile = dirname(__FILE__) . '/../var/pdf/' . $rs['docNumber'] . '.pdf';
     generatePdf('mail-001.pdf.tpl', $rs, $pdfFile);
 
-    $mail = new PHPMailer;
-    //$mail->SMTPDebug = 2;
+    echo 'DocNumber : ' . $rs['docNumber'] . "\n";
+    echo 'CompanyName : ' . $rs['companyName'] . "\n";
+    echo 'Email : ' . $rs['email'] . "\n";
+
+    if ($dryRun) {
+        $msg = '[DRY-RUN] PDF generated at ' . $pdfFile . ', email skipped.';
+        echo $msg . "\n";
+        file_put_contents($logFile, date('c') . ' [' . $rs['docNumber'] . '] ' . $msg . "\n", FILE_APPEND);
+        continue;
+    }
+
+    $mail = new PHPMailer();
     $mail->isSMTP();
-    $mail->SMTPAuth   = true;
-    
+    $mail->SMTPAuth = true;
     $mail->Host = $options['mail']['host'];
     $mail->Port = $options['mail']['port'];
     $mail->Username = $options['mail']['from'];
@@ -105,46 +137,40 @@ foreach($groupData as $rs){
     $mail->SMTPSecure = 'tls';
     $mail->CharSet = $options['mail']['charset'];
     $mail->setFrom($options['mail']['from'], $options['mail']['nameFrom']);
-    echo 'DocNumber : ' . $rs['docNumber'] . "\n";
-    echo 'CompanyName : ' . $rs['companyName'] . "\n";
-    echo 'Email : ' . $rs['email'] . "\n";  
-    if (isset($rs['email'])) {
+
+    $recipientCount = 0;
+    if (!empty($rs['email'])) {
         $arrEmail = explode(',', $rs['email']);
-        foreach($arrEmail as $email)
-            if (isValidEmail(trim($email))) $mail->addAddress(trim($email));
+        foreach ($arrEmail as $email) {
+            $trimmed = trim($email);
+            if (isValidEmail($trimmed)) {
+                $mail->addAddress($trimmed);
+                $recipientCount++;
+            }
+        }
     }
-    
-    
-    $mail->addReplyTo($options['mail']['reply'], $options['mail']['reply']);
-    $mail->addAddress($options['mail']['cc']);
-    $mail->Subject = 'Reporte de redenciones ' . $rs['companyName'];
-    $mail->Body = $mailContent;
-    $mail->addAttachment($pdfFile);
-    //print_r($mail);
-    if (!$mail->send()) {
-        $msg .= "Mailer Error: " . $mail->ErrorInfo;
+
+    if (!empty($options['mail']['reply']) && isValidEmail($options['mail']['reply'])) {
+        $mail->addReplyTo($options['mail']['reply'], $options['mail']['reply']);
+    }
+    if (!empty($options['mail']['cc']) && isValidEmail($options['mail']['cc'])) {
+        $mail->addCC($options['mail']['cc']);
+    }
+
+    $msg = '';
+    if ($recipientCount === 0) {
+        $msg = 'Skipped: no valid recipient email address.';
     } else {
-        $msg .= "Message sent!";
+        $mail->Subject = 'Reporte de redenciones ' . $rs['companyName'];
+        $mail->Body = $mailContent;
+        $mail->addAttachment($pdfFile);
+        if (!$mail->send()) {
+            $msg = 'Mailer Error: ' . $mail->ErrorInfo;
+        } else {
+            $msg = 'Message sent!';
+        }
     }
+
     echo $msg . "\n";
+    file_put_contents($logFile, date('c') . ' [' . $rs['docNumber'] . '] ' . $msg . "\n", FILE_APPEND);
 }
-/*
-  $redemStore = '---';
-  $dataMail =  $config['appInfo'];
-  $dataMail['detail'] = array();
-  foreach ($rows as $rs) {
-  if ($rs['detail_number'] != $redemStore) {
-  //es un nuevo documento
-  //enviamos el array
-  if (count($dataMail['detail'])>0){
-  }
-  //reiniciamos el array
-  $redemStore = $rs['detail_number'];
-  $dataMail['detail'] = array();
-  } else {
-  //es el mismo documento, lo ponemos en la lista  
-  array_push($dataMail['detail'], $rs);
-  }
-  }
-*/
-//generatePdf('mail-001.tpl', array(), 'outputfile.pdf');

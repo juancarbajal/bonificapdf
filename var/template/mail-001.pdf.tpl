@@ -1,6 +1,6 @@
 <html>
   <head>
-	<script type="text/css">
+	<style type="text/css">
 	  @page {
 	  size: 21cm 29.7cm;
 	  margin: 2cm;
@@ -9,8 +9,8 @@
 	  padding: .5in;
 	  margin: 2cm; 
 	  }
-	  </script>
-  <head>
+	</style>
+  </head>
 	<body>
 		<table width="100%">
 			<tr>
