@@ -1,0 +1,6 @@
+.git
+.gitignore
+var/pdf/*.pdf
+var/log/*.log
+var/smarty/templates_c/*.php
+var/smarty/cache/*
